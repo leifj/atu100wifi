@@ -11,6 +11,8 @@
 extern bool dirty;
 extern unsigned long cleanTime;
 extern bool published;
+extern unsigned long vdispWrites;
+extern unsigned long vdispLastWrite;
 
 extern char ddram[LCD_LENGTH];
 extern bool ramIndex;

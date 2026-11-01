@@ -16,9 +16,14 @@
 #include <Wire.h>
 #include <vdisp.h>
 
+unsigned long vdispWrites = 0;      // I2C bytes received from the coupler MCU
+unsigned long vdispLastWrite = 0;   // millis() of the last write
+
 void onReceive(int count) {
     //Serial.println("onReceive");
     //digitalWrite(LED_BUILTIN, LOW);
+    vdispWrites += count;
+    vdispLastWrite = millis();
     while(Wire.available()) {
         uint8_t in = Wire.read();
         bool enable = in & 0x04;
