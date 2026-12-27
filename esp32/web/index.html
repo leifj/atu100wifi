@@ -1,80 +1,431 @@
-<html>
-   <head>
-      <title>atu100</title>
-      <meta charset="utf-8">
-      <meta name="viewport" content="width=device-width">
-      <script src="/s/hyperscript.js"></script>
-      <link rel="stylesheet" href="/s/pico.min.css"/>
-   </head>
-   <body>
-      <main class="container">
-      <h1>ATU100</h1>
-      <div>
-          <form class="grid" _="on load
-                    repeat forever 
-                      send check to <fieldset/>
-                      wait 1s
-                    end
-                  end 
-                 ">
-             <fieldset _="on check 
-                             fetch /api/status as an Object 
-                             put it into st
-                             send status(st:st) to .status">
-                <button type="button" class="outline status" _="on status(st) 
-                                                     if st.power == 'true' remove .outline from me else add .outline to me end
-                                                  on click if me matches .outline fetch /api/on as an Object else fetch /api/off as an Object end
-                                                     send check to <fieldset/>" id="power">Power</button>
-                <button type="button" class="outline status" _="on status(st) 
-                                                     if st.tuning == 'true' remove .outline from me else add .outline to me end
-                                                  on click fetch /api/tune as an Object
-                                                     send check to <fieldset/>" id="tune">Tune</button>
-                <button type="button" class="outline status" _="on status(st) 
-                                                     if st.resetting == 'true' remove .outline from me else add .outline to me end
-                                                  on click 
-                                                     fetch /api/reset as an Object
-                                                     send check to <fieldset/>" id="reset">Reset</button>
-                <button type="button" class="outline status" _="on status(st) 
-                                                     if st.auto_mode == 'true' remove .outline from me else add .outline to me end
-                                                  on click fetch /api/auto as an Object
-                                                     send check to <fieldset/>" id="auto">Auto</button>
-                <button type="button" class="outline status" _="on status(st) 
-                                                     if st.bypass == 'true' remove .outline from me else add .outline to me end
-                                                  on click fetch /api/bypass as an Object
-                                                     send check to <fieldset/>" id="bypass">Bypass</button>
-                <button type="button" class="outline status" _="on status(st) 
-                                                     if st.txing == 'true' remove .outline from me else add .outline to me end">Transmit</button>
-             </fieldset>
-          </form> 
-          <table>
-             <tbody>
-                <tr>
-                   <th>power in</th>
-                   <td class="status" _="on status(st) log st set my innerHTML to st.pwr_in" id="in"></td>
-                </tr>
-                <tr>
-                   <th>power out</th>
-                   <td class="status" _="on status(st) set my innerHTML to st.pwr_out" id="out"></td>
-                </tr>
-                <tr>
-                   <th>vswr</th>
-                   <td class="status" _="on status(st) set my innerHTML to st.swr" id="vswr"></td>
-                </tr>
-                <tr> 
-                   <th>efficiency</th>
-                   <td class="status" _="on status(st) set my innerHTML to st.efficiency" id="efficiency"></td>
-                </tr> 
-                <tr> 
-                   <th>inductance</th>
-                   <td class="status" _="on status(st) set my innerHTML to st.inductance" id="inductance"></td>
-                </tr>
-                <tr>
-                   <th>capacitance</th>
-                   <td class="status" _="on status(st) set my innerHTML to st.capacitance" id="capacitance"></td>
-                </tr>
-             </tbody>
-          </table>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>ATU-100</title>
+  <script src="/s/hyperscript.js"></script>
+  <link rel="stylesheet" href="/s/pico.min.css">
+  <style>
+    [role="tablist"] {
+      display: flex;
+      justify-content: flex-start;
+      gap: .25rem;
+      border-bottom: 1px solid var(--pico-card-border-color);
+      margin-bottom: 1.25rem;
+    }
+    [role="tablist"] [role="tab"] {
+      width: auto;
+      margin: 0;
+      padding: .5rem .9rem;
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      box-shadow: none;
+      color: var(--pico-muted-color);
+    }
+    [role="tablist"] [role="tab"]:hover { color: var(--pico-primary); }
+    [role="tablist"] [role="tab"][aria-selected="true"] {
+      color: var(--pico-primary);
+      border-bottom-color: var(--pico-primary);
+      font-weight: 600;
+    }
+    [hidden] { display: none !important; }
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: .75rem;
+      margin-bottom: 1rem;
+    }
+    .metric {
+      background: var(--pico-card-background-color);
+      border: 1px solid var(--pico-card-border-color);
+      border-radius: var(--pico-border-radius);
+      padding: .6rem .8rem;
+    }
+    .metric small {
+      display: block;
+      color: var(--pico-muted-color);
+      font-size: .72rem;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+    .metric strong {
+      font-size: 1.45rem;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    .pill {
+      display: inline-block;
+      padding: .1rem .65rem;
+      border-radius: 999px;
+      font-size: .8rem;
+      background: var(--pico-secondary-background);
+      color: var(--pico-secondary-inverse);
+    }
+    .pill.online { background: #1b7f3b; color: #fff; }
+    .pill.offline { background: #b3261e; color: #fff; }
+    button.active {
+      background: var(--pico-primary);
+      color: var(--pico-primary-inverse);
+      border-color: var(--pico-primary);
+    }
+    button.busy { opacity: .55; pointer-events: none; }
+    /* Pico joins [role=group] buttons into one strip; give them air back. */
+    fieldset[role="group"] { gap: .5rem; }
+    [role="group"] > button:not(:first-child),
+    [role="group"] > button:not(:last-child) {
+      border-radius: var(--pico-border-radius);
+    }
+    #state { font-weight: 600; }
+    #updated { color: var(--pico-muted-color); }
+    progress { margin-top: .75rem; }
+  </style>
+</head>
+<body>
+<main class="container">
+  <header>
+    <hgroup>
+      <h1>ATU-100</h1>
+      <p>SA0LEF antenna tuner controller</p>
+    </hgroup>
+    <p>
+      <span id="link" class="pill" aria-live="polite">connecting…</span>
+      <small id="updated">waiting for data</small>
+    </p>
+  </header>
+
+  <article id="panel"
+    _="on load
+         repeat forever
+           if document.visibilityState == 'visible'
+             send check to me
+           end
+           wait 1s
+         end
+       end
+       on check
+         fetch /api/status as an Object
+         put it into st
+         send status(st:st) to .status
+         set #updated.textContent to nowString()
+         add .online to #link
+         remove .offline from #link
+         if st.tuning == 'true'
+           set #state.textContent to 'Tuning…'
+         else if st.resetting == 'true'
+           set #state.textContent to 'Resetting…'
+         else if st.txing == 'true'
+           set #state.textContent to 'Transmitting'
+         else
+           set #state.textContent to 'Ready'
+         end
+       catch e
+         add .offline to #link
+         remove .online from #link
+         set #state.textContent to 'Offline'
+       end">
+
+    <nav role="tablist" aria-label="Sections">
+      <button type="button" role="tab" data-tab="tuner"
+        aria-selected="true" onclick="selectTab('tuner')">Tuner</button>
+      <button type="button" role="tab" data-tab="system"
+        aria-selected="false" onclick="selectTab('system')">System</button>
+      <button type="button" role="tab" data-tab="update"
+        aria-selected="false" onclick="selectTab('update')">Update</button>
+    </nav>
+
+    <section id="panel-tuner" role="tabpanel" aria-label="Tuner">
+      <p>State: <span id="state">—</span></p>
+
+      <fieldset role="group">
+        <button id="power" class="outline status"
+          _="on status(st)
+               if st.power == 'true' add .active to me else remove .active from me end
+             on click
+               add .busy to me
+               if me matches .active
+                 fetch /api/off as an Object
+               else
+                 fetch /api/on as an Object
+               end
+               send check to #panel
+             catch e
+               log e
+             finally
+               remove .busy from me
+             end">Power</button>
+
+        <button id="tune" class="outline status"
+          _="on status(st)
+               if st.tuning == 'true' add .active to me else remove .active from me end
+             on click
+               add .busy to me
+               fetch /api/tune as an Object
+               send check to #panel
+             catch e
+               log e
+             finally
+               remove .busy from me
+             end">Tune</button>
+
+        <button id="reset" class="outline status"
+          _="on status(st)
+               if st.resetting == 'true' add .active to me else remove .active from me end
+             on click
+               add .busy to me
+               fetch /api/reset as an Object
+               send check to #panel
+             catch e
+               log e
+             finally
+               remove .busy from me
+             end">Reset</button>
+
+        <button id="auto" class="outline status"
+          _="on status(st)
+               if st.auto_mode == 'true' add .active to me else remove .active from me end
+             on click
+               add .busy to me
+               fetch /api/auto as an Object
+               send check to #panel
+             catch e
+               log e
+             finally
+               remove .busy from me
+             end">Auto</button>
+
+        <button id="bypass" class="outline"
+          _="on click
+               add .busy to me
+               fetch /api/bypass as an Object
+               send check to #panel
+             catch e
+               log e
+             finally
+               remove .busy from me
+             end">Bypass</button>
+      </fieldset>
+
+      <section class="metric-grid">
+        <div class="metric">
+          <small>Power in</small>
+          <strong class="status"
+            _="on status(st)
+                 if st.pwr_in == '--' set my textContent to '—'
+                 else set my textContent to st.pwr_in + ' W' end">—</strong>
+        </div>
+        <div class="metric">
+          <small>Power out</small>
+          <strong class="status"
+            _="on status(st)
+                 if st.txing == 'true' set my textContent to st.pwr_out + ' W'
+                 else set my textContent to '0 W' end">—</strong>
+        </div>
+        <div class="metric">
+          <small>SWR</small>
+          <strong class="status"
+            _="on status(st) set my textContent to st.swr">—</strong>
+        </div>
+        <div class="metric">
+          <small>Efficiency</small>
+          <strong class="status"
+            _="on status(st) set my textContent to st.efficiency + ' %'">—</strong>
+        </div>
+        <div class="metric">
+          <small>Inductance</small>
+          <strong class="status"
+            _="on status(st)
+                 if st.inductance set my textContent to st.inductance + ' µH'
+                 else set my textContent to '—' end">—</strong>
+        </div>
+        <div class="metric">
+          <small>Capacitance</small>
+          <strong class="status"
+            _="on status(st)
+                 if st.capacitance set my textContent to st.capacitance + ' pF'
+                 else set my textContent to '—' end">—</strong>
+        </div>
+      </section>
+    </section>
+
+    <section id="panel-system" role="tabpanel" aria-label="System" hidden>
+      <section class="metric-grid">
+        <div class="metric">
+          <small>IP address</small>
+          <strong class="status"
+            _="on status(st)
+                 if st.ip set my textContent to st.ip else set my textContent to '—' end">—</strong>
+        </div>
+        <div class="metric">
+          <small>Wi-Fi signal</small>
+          <strong class="status"
+            _="on status(st)
+                 if st.rssi set my textContent to st.rssi + ' dBm'
+                 else set my textContent to '—' end">—</strong>
+        </div>
+        <div class="metric">
+          <small>Uptime</small>
+          <strong class="status"
+            _="on status(st) set my textContent to fmtUptime(st.uptime)">—</strong>
+        </div>
+        <div class="metric">
+          <small>Free heap</small>
+          <strong class="status"
+            _="on status(st) set my textContent to fmtKB(st.heap)">—</strong>
+        </div>
+        <div class="metric">
+          <small>Firmware</small>
+          <strong class="status"
+            _="on status(st)
+                 if st.version set my textContent to st.version else set my textContent to '—' end">—</strong>
+        </div>
+      </section>
+    </section>
+
+    <section id="panel-update" role="tabpanel" aria-label="Update" hidden>
+      <p><small>
+        Upload the <code>firmware.bin</code> or <code>spiffs.bin</code> produced by PlatformIO.
+        The controller reboots when the upload finishes. Credentials are the OTA user/password
+        compiled into the firmware.
+      </small></p>
+
+      <div class="grid">
+        <label>OTA user
+          <input id="ota-user" value="ota" autocomplete="username">
+        </label>
+        <label>OTA password
+          <input id="ota-pass" type="password" autocomplete="current-password">
+        </label>
       </div>
-      </main>
-   </body>
+
+      <div class="grid">
+        <label>Firmware image
+          <input id="ota-fw" type="file" accept=".bin">
+        </label>
+        <button id="ota-fw-btn" type="button" onclick="otaUpload('firmware')">Upload firmware</button>
+      </div>
+
+      <div class="grid">
+        <label>Filesystem image
+          <input id="ota-fs" type="file" accept=".bin">
+        </label>
+        <button id="ota-fs-btn" type="button" onclick="otaUpload('filesystem')">Upload filesystem</button>
+      </div>
+
+      <progress id="ota-progress" value="0" max="100"></progress>
+      <p id="ota-status" role="status" aria-live="polite"></p>
+      <p><small>Fallback: the <a href="/update">classic uploader</a>.</small></p>
+    </section>
+  </article>
+
+  <footer>
+    <small>ATU-100 controller · <span id="footer-ip">atu100.local</span></small>
+  </footer>
+</main>
+
+<noscript>
+  <p>This UI needs JavaScript/hyperscript. The status API is available at <code>/api/status</code>.</p>
+</noscript>
+
+<script>
+  function nowString() {
+    return new Date().toLocaleTimeString();
+  }
+
+  function fmtUptime(seconds) {
+    seconds = Number(seconds) || 0;
+    var h = Math.floor(seconds / 3600);
+    var m = Math.floor((seconds % 3600) / 60);
+    var s = seconds % 60;
+    if (h > 0) return h + 'h ' + m + 'm';
+    if (m > 0) return m + 'm ' + s + 's';
+    return s + 's';
+  }
+
+  function fmtKB(bytes) {
+    bytes = Number(bytes) || 0;
+    return Math.round(bytes / 1024) + ' kB';
+  }
+
+  function selectTab(name) {
+    var tabs = document.querySelectorAll('[role="tab"]');
+    var found = false;
+    tabs.forEach(function (t) {
+      var on = t.dataset.tab === name;
+      if (on) found = true;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (!found) name = 'tuner';
+    document.querySelectorAll('[role="tabpanel"]').forEach(function (p) {
+      p.hidden = p.id !== 'panel-' + name;
+    });
+    history.replaceState(null, '', '#' + name);
+  }
+
+  selectTab(location.hash.slice(1) || 'tuner');
+
+  function otaUpload(kind) {
+    var isFw = kind === 'firmware';
+    var input = document.getElementById(isFw ? 'ota-fw' : 'ota-fs');
+    var button = document.getElementById(isFw ? 'ota-fw-btn' : 'ota-fs-btn');
+    var user = document.getElementById('ota-user').value;
+    var pass = document.getElementById('ota-pass').value;
+    var bar = document.getElementById('ota-progress');
+    var msg = document.getElementById('ota-status');
+    var file = input.files && input.files[0];
+
+    if (!file) {
+      msg.textContent = 'Choose a .bin file first.';
+      return;
+    }
+    if (!pass) {
+      msg.textContent = 'Enter the OTA password.';
+      return;
+    }
+
+    var form = new FormData();
+    form.append(kind, file, file.name);
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/update?name=' + encodeURIComponent(kind));
+    xhr.setRequestHeader('Authorization', 'Basic ' + btoa(user + ':' + pass));
+
+    xhr.upload.onprogress = function (e) {
+      if (!e.lengthComputable) return;
+      var pct = Math.round((e.loaded / e.total) * 100);
+      bar.value = pct;
+      msg.textContent = 'Uploading… ' + pct + '%';
+    };
+
+    xhr.onload = function () {
+      button.disabled = false;
+      button.classList.remove('busy');
+      if (xhr.status === 200) {
+        bar.value = 100;
+        msg.textContent = 'Update accepted — rebooting…';
+        setTimeout(function () { location.reload(); }, 6000);
+      } else if (xhr.status === 401) {
+        msg.textContent = 'Authentication failed. Check the OTA user/password.';
+      } else {
+        msg.textContent = 'Update failed (HTTP ' + xhr.status + ').';
+      }
+    };
+
+    xhr.onerror = function () {
+      button.disabled = false;
+      button.classList.remove('busy');
+      msg.textContent = 'Upload failed — connection lost.';
+    };
+
+    button.disabled = true;
+    button.classList.add('busy');
+    bar.value = 0;
+    msg.textContent = 'Starting upload…';
+    xhr.send(form);
+  }
+</script>
+</body>
 </html>
